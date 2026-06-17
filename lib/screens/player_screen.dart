@@ -1,4 +1,5 @@
-import 'dart:async';
+
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'screen_shared.dart';
 import 'screen_widgets.dart';
 import '../services/settings_service.dart';
+import '../services/network_video_resolver.dart';
 
 /// Full desktop video player interface with controls and video information.
 class PlayerScreen extends StatefulWidget {
@@ -36,7 +38,7 @@ class PlayerScreen extends StatefulWidget {
   final PlaybackSettings settings;
   final Duration? initialPosition;
   final ValueChanged<PlaybackSettings> onSettingsChanged;
-  final void Function(double progress, Duration position) onProgressUpdated;
+  final void Function(double progress, Duration position, Duration duration) onProgressUpdated;
   final bool isFavorite;
   final bool isWatchLater;
   final VoidCallback? onToggleFavorite;
@@ -61,6 +63,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _loadError;
   DateTime? _lastProgressSaveTime;
   bool _isStopping = false;
+  String? _resolvedPath;
+  double? _ytDlpDownloadProgress;
 
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<Duration>? _positionSub;
@@ -74,14 +78,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return false;
     }
     final currentMedia = playlist.medias[playlist.index];
-    return currentMedia.uri == widget.video?.filePath;
+    final path = widget.video?.filePath;
+    if (path == null) return false;
+    if (currentMedia.uri == path) return true;
+
+    final isYoutube = path.contains('youtube.com') || path.contains('youtu.be');
+    if (isYoutube && currentMedia.uri.contains('googlevideo.com')) {
+      return true;
+    }
+
+    return currentMedia.uri == _resolvedPath;
   }
 
   @override
   void initState() {
     super.initState();
     _playingSub = widget.player.stream.playing.listen((playing) {
-      if (mounted && !_isStopping) setState(() => _isPlaying = playing);
+      if (mounted && !_isStopping) {
+        setState(() => _isPlaying = playing);
+        _reportProgress();
+      }
     });
     _positionSub = widget.player.stream.position.listen((pos) {
       if (mounted && !_isStopping) {
@@ -138,7 +154,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (oldWidget.video?.id != widget.video?.id) {
       if (_duration.inMilliseconds > 0 && !_isStopping) {
         final progress = (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
-        oldWidget.onProgressUpdated(progress, _position);
+        oldWidget.onProgressUpdated(progress, _position, _duration);
       }
       _loadVideo();
     }
@@ -148,7 +164,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_duration.inMilliseconds <= 0) return;
     final now = DateTime.now();
     if (_lastProgressSaveTime == null || 
-        now.difference(_lastProgressSaveTime!) > const Duration(seconds: 3)) {
+        now.difference(_lastProgressSaveTime!) > const Duration(seconds: 1)) {
       _lastProgressSaveTime = now;
       _reportProgress();
     }
@@ -158,7 +174,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_isStopping) return;
     if (_duration.inMilliseconds <= 0) return;
     final progress = (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
-    widget.onProgressUpdated(progress, _position);
+    widget.onProgressUpdated(progress, _position, _duration);
   }
 
   Future<void> _loadVideo() async {
@@ -178,6 +194,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _loadError = null;
       _position = Duration.zero;
       _duration = Duration.zero;
+      _resolvedPath = null;
+      _ytDlpDownloadProgress = null;
     });
 
     try {
@@ -194,45 +212,140 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
 
+      String playPath = path;
       final isNetworkUrl = path.startsWith('http://') || path.startsWith('https://');
-      final exists = isNetworkUrl || File(path).existsSync();
+
+      if (isNetworkUrl) {
+        // Check network availability
+        final hasNet = await NetworkVideoResolver.isNetworkAvailable();
+        if (!hasNet) {
+          if (mounted) {
+            setState(() {
+              _isLoading = false;
+              _loadError = 'no_network';
+            });
+          }
+          return;
+        }
+
+        // Determine if yt-dlp is needed to resolve this link
+        final isYoutube = path.contains('youtube.com') || path.contains('youtu.be');
+        final isInstagram = path.contains('instagram.com');
+        final isFacebook = path.contains('facebook.com');
+        final isVimeo = path.contains('vimeo.com');
+        final isDailymotion = path.contains('dailymotion.com');
+        final isDirectFile = path.endsWith('.mp4') || 
+                             path.endsWith('.m3u8') || 
+                             path.endsWith('.mkv') || 
+                             path.endsWith('.webm') || 
+                             path.endsWith('.avi');
+
+        final needsYtDlp = isYoutube || isInstagram || isFacebook || isVimeo || isDailymotion || !isDirectFile;
+
+        if (needsYtDlp) {
+          // Check if yt-dlp is installed
+          if (!await NetworkVideoResolver.isYtDlpInstalled()) {
+            if (mounted) {
+              setState(() {
+                _ytDlpDownloadProgress = 0.0;
+              });
+            }
+            try {
+              await NetworkVideoResolver.downloadYtDlp(
+                onProgress: (progress) {
+                  if (mounted) {
+                    setState(() {
+                      _ytDlpDownloadProgress = progress;
+                    });
+                  }
+                },
+              );
+            } catch (e) {
+              if (mounted) {
+                setState(() {
+                  _isLoading = false;
+                  _loadError = 'Failed to prepare streaming utilities: $e';
+                });
+              }
+              return;
+            } finally {
+              if (mounted) {
+                setState(() {
+                  _ytDlpDownloadProgress = null;
+                });
+              }
+            }
+          }
+
+          // Resolve the URL using yt-dlp
+          try {
+            playPath = await NetworkVideoResolver.resolveUrl(path);
+          } catch (e) {
+            if (isYoutube || isInstagram || isFacebook) {
+              if (mounted) {
+                setState(() {
+                  _isLoading = false;
+                  _loadError = 'Failed to extract video stream link: $e';
+                });
+              }
+              return;
+            } else {
+              // Fallback to original URL
+              playPath = path;
+            }
+          }
+        }
+      }
+
+      final exists = isNetworkUrl || File(playPath).existsSync();
 
       if (exists) {
-        await widget.player.open(Media(path), play: false);
+        if (mounted) {
+          setState(() {
+            _resolvedPath = playPath;
+          });
+        }
+        await widget.player.open(Media(playPath), play: false);
         await widget.player.setVolume(_volume);
         await widget.player.setRate(_playbackSpeed);
 
         // Handle seeking (Start Over vs Resume)
-        if (widget.video?.progress == 0.0) {
-          await widget.player.seek(Duration.zero);
-        } else {
+        final progress = widget.video?.progress ?? 0.0;
+        final shouldResume = progress > 0.0 && (widget.settings.autoResume || (widget.video?.forceResume ?? false));
+
+        if (shouldResume) {
           Duration? seekTo = widget.initialPosition;
-          if (seekTo == null && widget.video != null && widget.video!.progress > 0 && (widget.settings.autoResume || widget.video!.forceResume)) {
-            try {
-              final duration = await widget.player.stream.duration
-                  .firstWhere((dur) => dur > Duration.zero)
-                  .timeout(const Duration(seconds: 2));
-              seekTo = Duration(milliseconds: (widget.video!.progress * duration.inMilliseconds).round());
-            } catch (_) {}
-          }
-          if (seekTo != null && seekTo > Duration.zero) {
-            try {
-              await widget.player.stream.duration
-                  .firstWhere((dur) => dur > Duration.zero)
-                  .timeout(const Duration(seconds: 2));
-              await widget.player.seek(seekTo);
-            } catch (_) {
-              await widget.player.seek(seekTo);
+          
+          try {
+            // Wait a brief moment to allow media_kit to clear any previous media state
+            await Future.delayed(const Duration(milliseconds: 200));
+            // Wait for media duration to be loaded (max 10 seconds, especially for network videos)
+            final duration = await widget.player.stream.duration
+                .firstWhere((dur) => dur > Duration.zero)
+                .timeout(const Duration(seconds: 10));
+            
+            if (seekTo == null || seekTo == Duration.zero) {
+              seekTo = Duration(milliseconds: (progress * duration.inMilliseconds).round());
             }
+          } catch (e) {
+            debugPrint("Failed to resolve video duration for resume: $e");
           }
+
+          if (seekTo != null && seekTo > Duration.zero) {
+            // Seek while paused
+            await widget.player.seek(seekTo);
+            // Brief pause to allow the seek target to be registered
+            await Future.delayed(const Duration(milliseconds: 200));
+          }
+        } else {
+          await widget.player.seek(Duration.zero);
         }
-        await widget.player.play();
         if (mounted) setState(() => _isLoading = false);
       } else {
         if (mounted) {
           setState(() {
             _isLoading = false;
-            _loadError = 'Video file not found at:\n$path';
+            _loadError = 'Video file not found at:\n$playPath';
           });
         }
       }
@@ -248,11 +361,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _reportProgress();
     _isStopping = true;
     _playingSub?.cancel();
     _positionSub?.cancel();
     _durationSub?.cancel();
-    _reportProgress();
     super.dispose();
   }
 
@@ -375,51 +488,53 @@ class _PlayerScreenState extends State<PlayerScreen> {
         body: Focus(
           autofocus: true,
           onKeyEvent: _handleKey,
-          child: _VideoArea(
-            video: video,
-            videoController: widget.videoController,
-            isPlaying: _isPlaying,
-            isLoading: _isLoading,
-            loadError: _loadError,
-            position: _positionFraction,
-            currentTime: _currentTimeLabel,
-            duration: _durationLabel,
-            isFullscreen: true,
-            isPiP: _isPiP,
-            volume: _volume / 100,
-            isMuted: _isMuted,
-            brightness: _brightness,
-            playbackSpeed: _playbackSpeed,
-            onTogglePlay: _togglePlay,
-            onSeek: _seek,
-            onPrevious: () => showAppSnackBar(context, 'Previous video'),
-            onBackward: _seekBackward,
-            onForward: _seekForward,
-            onNext: () => showAppSnackBar(context, 'Next video'),
-            onStop: _stop,
-            onVolumeChanged: (v) => _setVolume(v * 100),
-            onMuteToggle: _toggleMute,
-            onBrightnessChanged: (v) {
-              setState(() => _brightness = v);
-              if (widget.settings.rememberBrightness) {
-                widget.onSettingsChanged(widget.settings.copyWith(brightness: v));
-              }
-            },
-            onSpeedChanged: (v) async {
-              setState(() => _playbackSpeed = v);
-              await widget.player.setRate(v);
-            },
-            onFullscreenToggle: () => setState(() => _isFullscreen = false),
-            onPiPToggle: () {
-              setState(() => _isFullscreen = false);
-              widget.onPiPToggle?.call();
-            },
-            onBack: () {
-              setState(() => _isFullscreen = false);
-              _stop();
-              widget.onNavigate(0);
-            },
-          ),
+            child: _VideoArea(
+              video: video,
+              videoController: widget.videoController,
+              isPlaying: _isPlaying,
+              isLoading: _isLoading,
+              loadError: _loadError,
+              position: _positionFraction,
+              currentTime: _currentTimeLabel,
+              duration: _durationLabel,
+              isFullscreen: true,
+              isPiP: _isPiP,
+              volume: _volume / 100,
+              isMuted: _isMuted,
+              brightness: _brightness,
+              playbackSpeed: _playbackSpeed,
+              onTogglePlay: _togglePlay,
+              onSeek: _seek,
+              onPrevious: () => showAppSnackBar(context, 'Previous video'),
+              onBackward: _seekBackward,
+              onForward: _seekForward,
+              onNext: () => showAppSnackBar(context, 'Next video'),
+              onStop: _stop,
+              onVolumeChanged: (v) => _setVolume(v * 100),
+              onMuteToggle: _toggleMute,
+              onBrightnessChanged: (v) {
+                setState(() => _brightness = v);
+                if (widget.settings.rememberBrightness) {
+                  widget.onSettingsChanged(widget.settings.copyWith(brightness: v));
+                }
+              },
+              onSpeedChanged: (v) async {
+                setState(() => _playbackSpeed = v);
+                await widget.player.setRate(v);
+              },
+              onFullscreenToggle: () => setState(() => _isFullscreen = false),
+              onPiPToggle: () {
+                setState(() => _isFullscreen = false);
+                widget.onPiPToggle?.call();
+              },
+              onBack: () {
+                setState(() => _isFullscreen = false);
+                _stop();
+                widget.onNavigate(0);
+              },
+              onRetry: _loadVideo,
+              ytDlpProgress: _ytDlpDownloadProgress,
+            ),
         ),
       );
     }
@@ -510,6 +625,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         _stop();
                         widget.onNavigate(0);
                       },
+                      onRetry: _loadVideo,
+                      ytDlpProgress: _ytDlpDownloadProgress,
                     ),
                     const SizedBox(height: 24),
                     LayoutBuilder(
@@ -595,6 +712,8 @@ class _VideoArea extends StatefulWidget {
     required this.onFullscreenToggle,
     required this.onPiPToggle,
     required this.onBack,
+    this.onRetry,
+    this.ytDlpProgress,
   });
 
   final VideoItem video;
@@ -625,6 +744,8 @@ class _VideoArea extends StatefulWidget {
   final VoidCallback onFullscreenToggle;
   final VoidCallback onPiPToggle;
   final VoidCallback onBack;
+  final VoidCallback? onRetry;
+  final double? ytDlpProgress;
 
   @override
   State<_VideoArea> createState() => _VideoAreaState();
@@ -702,29 +823,119 @@ class _VideoAreaState extends State<_VideoArea> {
                     ),
                   ),
                 if (widget.isLoading)
-                  const Center(
-                    child: CircularProgressIndicator(color: Colors.white),
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(color: Colors.white),
+                        if (widget.ytDlpProgress != null) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            'Downloading streaming helper... ${(widget.ytDlpProgress! * 100).toStringAsFixed(0)}%',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Loading Video...',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ]
+                      ],
+                    ),
                   ),
                 if (widget.loadError != null)
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.error_outline,
-                            color: Colors.white70,
-                            size: 48,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            widget.loadError!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ],
-                      ),
+                      child: widget.loadError == 'no_network'
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.red.withValues(alpha: 0.4),
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.wifi_off_rounded,
+                                    color: Colors.redAccent,
+                                    size: 48,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                const Text(
+                                  'No Network Connection',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'An internet connection is required to play online videos. Please check your connection and try again.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 24),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: kPrimaryColor,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                      vertical: 12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    elevation: 0,
+                                  ),
+                                  onPressed: widget.onRetry,
+                                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                                  label: const Text(
+                                    'Retry Connection',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: Colors.white70,
+                                  size: 48,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  widget.loadError!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white70),
+                                ),
+                              ],
+                            ),
                     ),
                   ),
                 if (!widget.isPlaying &&

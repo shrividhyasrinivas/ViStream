@@ -168,14 +168,17 @@ class _VideoPlayerAppState extends State<VideoPlayerApp> {
     _playbackService.saveHistory(_recentlyPlayed);
   }
 
-  void _updateVideoProgress(VideoItem video, double progress, Duration position) {
+  void _updateVideoProgress(VideoItem video, double progress, Duration position, Duration duration) {
     setState(() {
       final index = _recentlyPlayed.indexWhere((v) => v.id == video.id);
       
-      int? durationSecs = video.durationSeconds;
-      if (durationSecs == null && progress > 0) {
-        durationSecs = (position.inSeconds / progress).round();
-      }
+      final int durationSecs = duration.inSeconds;
+      final hours = duration.inHours;
+      final minutes = duration.inMinutes.remainder(60);
+      final seconds = duration.inSeconds.remainder(60);
+      final durationStr = hours > 0
+          ? '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}'
+          : '$minutes:${seconds.toString().padLeft(2, '0')}';
 
       final updatedVideo = VideoItem(
         id: video.id,
@@ -183,7 +186,7 @@ class _VideoPlayerAppState extends State<VideoPlayerApp> {
         sourceType: video.sourceType,
         filePath: video.filePath,
         fileName: video.fileName,
-        duration: video.duration,
+        duration: durationStr,
         durationSeconds: durationSecs,
         resolution: video.resolution,
         fileSizeBytes: video.fileSizeBytes,
@@ -256,12 +259,39 @@ class _VideoPlayerAppState extends State<VideoPlayerApp> {
     );
     
     final historyIndex = _recentlyPlayed.indexWhere((v) => v.id == video.id);
-    var videoToPlay = historyIndex >= 0 ? _recentlyPlayed[historyIndex] : video;
-    if (video.progress == 0.0) {
+    VideoItem videoToPlay;
+
+    if (video.forceStartOver) {
       videoToPlay = video;
       if (historyIndex >= 0) {
         _recentlyPlayed[historyIndex] = videoToPlay;
       }
+    } else if (historyIndex >= 0) {
+      videoToPlay = _recentlyPlayed[historyIndex];
+      if (video.forceResume) {
+        videoToPlay = VideoItem(
+          id: videoToPlay.id,
+          displayName: videoToPlay.displayName,
+          sourceType: videoToPlay.sourceType,
+          filePath: videoToPlay.filePath,
+          fileName: videoToPlay.fileName,
+          duration: videoToPlay.duration,
+          durationSeconds: videoToPlay.durationSeconds,
+          resolution: videoToPlay.resolution,
+          fileSizeBytes: videoToPlay.fileSizeBytes,
+          format: videoToPlay.format,
+          thumbnailPath: videoToPlay.thumbnailPath,
+          progress: videoToPlay.progress,
+          lastWatched: videoToPlay.lastWatched,
+          lastPlayed: videoToPlay.lastPlayed,
+          addedDate: videoToPlay.addedDate,
+          lastModified: videoToPlay.lastModified,
+          sourceDrive: videoToPlay.sourceDrive,
+          forceResume: true,
+        );
+      }
+    } else {
+      videoToPlay = video;
     }
 
     _addToRecentlyPlayed(videoToPlay);
@@ -440,9 +470,9 @@ class _VideoPlayerAppState extends State<VideoPlayerApp> {
             });
             _settingsService.saveSettings(newSettings);
           },
-          onProgressUpdated: (progress, position) {
+          onProgressUpdated: (progress, position, duration) {
             if (_selectedVideo != null) {
-              _updateVideoProgress(_selectedVideo!, progress, position);
+              _updateVideoProgress(_selectedVideo!, progress, position, duration);
             }
           },
           isFavorite: _selectedVideo != null && _isFavorite(_selectedVideo!),

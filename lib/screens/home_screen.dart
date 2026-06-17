@@ -45,11 +45,21 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  String _normalizeUrl(String url) {
+    var trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      trimmed = 'https://$trimmed';
+    }
+    return trimmed;
+  }
+
   void _validateUrl(String value) {
     setState(() {
-      if (value.isEmpty) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) {
         _urlState = UrlValidationState.empty;
-      } else if (_isValidUrl(value)) {
+      } else if (_isValidUrl(trimmed)) {
         _urlState = UrlValidationState.ready;
       } else {
         _urlState = UrlValidationState.invalid;
@@ -58,6 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _isValidUrl(String url) {
+    final normalized = _normalizeUrl(url);
     final patterns = [
       RegExp(r'^https?://(www\.)?(youtube\.com|youtu\.be)'),
       RegExp(r'^https?://(www\.)?instagram\.com'),
@@ -68,15 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
       RegExp(r'\.mp4'),
       RegExp(r'^https?://'),
     ];
-    return patterns.any((p) => p.hasMatch(url));
-  }
-
-  Future<void> _simulateUrlLoad() async {
-    setState(() => _urlState = UrlValidationState.loading);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (mounted) {
-      setState(() => _urlState = UrlValidationState.ready);
-    }
+    return patterns.any((p) => p.hasMatch(normalized));
   }
 
   List<VideoItem> get _filteredVideos {
@@ -145,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onUrlChanged: _validateUrl,
                       onPlayUrl: () {
                         if (_urlState == UrlValidationState.ready) {
-                          final url = _urlController.text.trim();
+                          final url = _normalizeUrl(_urlController.text);
                           // Derive display name from URL
                           final uri = Uri.tryParse(url);
                           String displayName = 'Online Video';
@@ -156,10 +159,24 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ' - ${uri.pathSegments.last}';
                             }
                           }
+                          VideoSourceType sourceType = VideoSourceType.network;
+                          if (url.contains('youtube.com') || url.contains('youtu.be')) {
+                            sourceType = VideoSourceType.youtube;
+                          } else if (url.contains('instagram.com')) {
+                            sourceType = VideoSourceType.instagram;
+                          } else if (url.contains('facebook.com')) {
+                            sourceType = VideoSourceType.facebook;
+                          } else if (url.contains('vimeo.com')) {
+                            sourceType = VideoSourceType.vimeo;
+                          } else if (url.contains('dailymotion.com')) {
+                            sourceType = VideoSourceType.dailymotion;
+                          } else if (url.contains('.m3u8')) {
+                            sourceType = VideoSourceType.hls;
+                          }
                           final video = VideoItem(
                             id: 'url_${url.hashCode}',
                             displayName: displayName,
-                            sourceType: VideoSourceType.network,
+                            sourceType: sourceType,
                             filePath: url,
                           );
                           widget.onVideoSelected?.call(video);
@@ -167,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                       onAddToWatchLater: () {
                         if (_urlState == UrlValidationState.ready) {
-                          final url = _urlController.text.trim();
+                          final url = _normalizeUrl(_urlController.text);
                           final uri = Uri.tryParse(url);
                           String displayName = 'Online Video';
                           if (uri != null) {
@@ -177,17 +194,30 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ' - ${uri.pathSegments.last}';
                             }
                           }
+                          VideoSourceType sourceType = VideoSourceType.network;
+                          if (url.contains('youtube.com') || url.contains('youtu.be')) {
+                            sourceType = VideoSourceType.youtube;
+                          } else if (url.contains('instagram.com')) {
+                            sourceType = VideoSourceType.instagram;
+                          } else if (url.contains('facebook.com')) {
+                            sourceType = VideoSourceType.facebook;
+                          } else if (url.contains('vimeo.com')) {
+                            sourceType = VideoSourceType.vimeo;
+                          } else if (url.contains('dailymotion.com')) {
+                            sourceType = VideoSourceType.dailymotion;
+                          } else if (url.contains('.m3u8')) {
+                            sourceType = VideoSourceType.hls;
+                          }
                           final video = VideoItem(
                             id: 'url_${url.hashCode}',
                             displayName: displayName,
-                            sourceType: VideoSourceType.network,
+                            sourceType: sourceType,
                             filePath: url,
                           );
                           widget.onAddToWatchLater?.call(video);
                           showAppSnackBar(context, 'Added to Watch Later');
                         }
                       },
-                      onUrlSubmit: _simulateUrlLoad,
                     ),
                   const SizedBox(height: 24),
                 ],
@@ -207,7 +237,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
-                      height: 330,
+                      height: 390,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: filteredContinue.length,
@@ -258,6 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   addedDate: filteredContinue[index].addedDate,
                                   lastModified: filteredContinue[index].lastModified,
                                   sourceDrive: filteredContinue[index].sourceDrive,
+                                  forceStartOver: true,
                                 );
                                 widget.onVideoSelected?.call(startOverVideo);
                               }
@@ -338,7 +369,6 @@ class _OnlineVideoSection extends StatelessWidget {
     required this.onUrlChanged,
     required this.onPlayUrl,
     required this.onAddToWatchLater,
-    required this.onUrlSubmit,
   });
 
   final TextEditingController urlController;
@@ -346,7 +376,6 @@ class _OnlineVideoSection extends StatelessWidget {
   final ValueChanged<String> onUrlChanged;
   final VoidCallback onPlayUrl;
   final VoidCallback onAddToWatchLater;
-  final VoidCallback onUrlSubmit;
 
   @override
   Widget build(BuildContext context) {
@@ -399,13 +428,7 @@ class _OnlineVideoSection extends StatelessWidget {
               Expanded(
                 child: TextField(
                   controller: urlController,
-                  onChanged: (value) {
-                    onUrlChanged(value);
-                    if (value.isNotEmpty &&
-                        urlState != UrlValidationState.loading) {
-                      onUrlSubmit();
-                    }
-                  },
+                  onChanged: onUrlChanged,
                   decoration: InputDecoration(
                     hintText: 'Paste Video URL',
                     filled: true,
@@ -898,35 +921,38 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
                     ),
                     const SizedBox(height: 6),
                     if (video.sourceType == VideoSourceType.local) ...[
-                      if (video.duration != null)
-                        _MetadataRow(
-                          icon: Icons.schedule_outlined,
-                          text: video.duration!,
-                          theme: theme,
+                      if (video.duration != null || video.fileSizeBytes != null || video.resolution != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            [
+                              if (video.duration != null) video.duration!,
+                              if (video.fileSizeBytes != null) formatBytes(video.fileSizeBytes!),
+                              if (video.resolution != null) video.resolution!,
+                            ].join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontSize: 11,
+                            ),
+                          ),
                         ),
-                      if (video.resolution != null)
-                        _MetadataRow(
-                          icon: Icons.aspect_ratio_outlined,
-                          text: video.resolution!,
-                          theme: theme,
-                        ),
-                      if (video.fileSizeBytes != null)
-                        _MetadataRow(
-                          icon: Icons.sd_storage_outlined,
-                          text: formatBytes(video.fileSizeBytes!),
-                          theme: theme,
-                        ),
-                      if (video.lastModified != null)
-                        _MetadataRow(
-                          icon: Icons.calendar_today_outlined,
-                          text: formatLastModified(video.lastModified!),
-                          theme: theme,
-                        ),
-                      if (video.sourceDrive != null)
-                        _MetadataRow(
-                          icon: Icons.storage_outlined,
-                          text: 'Drive ${video.sourceDrive}',
-                          theme: theme,
+                      if (video.lastModified != null || video.sourceDrive != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            [
+                              if (video.lastModified != null) formatLastModified(video.lastModified!),
+                              if (video.sourceDrive != null) 'Drive ${video.sourceDrive}',
+                            ].join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontSize: 11,
+                            ),
+                          ),
                         ),
                     ] else ...[
                       if (video.lastWatched != null)

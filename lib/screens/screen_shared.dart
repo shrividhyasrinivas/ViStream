@@ -318,6 +318,7 @@ class VideoItem {
     this.lastModified,
     this.sourceDrive,
     this.forceResume = false,
+    this.forceStartOver = false,
   });
 
   factory VideoItem.fromLocalEntry(LocalVideoEntry entry) {
@@ -356,6 +357,7 @@ class VideoItem {
   final DateTime? lastModified;
   final String? sourceDrive;
   final bool forceResume;
+  final bool forceStartOver;
 
   String get title => displayName;
 
