@@ -1133,11 +1133,6 @@ class _VideoAreaState extends State<_VideoArea> {
                                   tooltip: 'Next',
                                   onPressed: widget.onNext,
                                 ),
-                                _OverlayButton(
-                                  icon: Icons.stop_circle_outlined,
-                                  tooltip: 'Stop',
-                                  onPressed: widget.onStop,
-                                ),
                                 const SizedBox(width: 8),
                                 _OverlayVolumeControl(
                                   volume: widget.volume,
