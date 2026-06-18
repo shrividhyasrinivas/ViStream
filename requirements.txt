@@ -1,0 +1,81 @@
+# ==============================================================================
+# REQUIREMENT FILE FOR FLUTTER VIDEO PLAYER DESKTOP
+# ==============================================================================
+
+# This document lists the development prerequisites, VS Code extensions, and
+# Flutter/Dart packages required to build, run, and modify this project.
+
+# ------------------------------------------------------------------------------
+# 1. VS CODE EXTENSIONS (Install from Visual Studio Code Marketplace)
+# ------------------------------------------------------------------------------
+# You can install these from the VS Code Extensions view (Ctrl+Shift+X) or
+# by running the shell commands:
+
+# [Required] Dart language support (syntax highlighting, analyzer, formatting)
+# ID: dart-code.dart-code
+# Install command: code --install-extension dart-code.dart-code
+
+# [Required] Flutter framework support (debugging, hot reload, devtools)
+# ID: dart-code.flutter
+# Install command: code --install-extension dart-code.flutter
+
+# [Recommended] Pubspec Assist (easily add/update Dart/Flutter packages)
+# ID: jeroen-meijer.pubspec-assist
+# Install command: code --install-extension jeroen-meijer.pubspec-assist
+
+# [Recommended] Awesome Flutter Snippets (boilerplate code templates)
+# ID: nasirvatanserver.awesome-flutter-snippets
+# Install command: code --install-extension nasirvatanserver.awesome-flutter-snippets
+
+# [Recommended] Error Lens (highlights errors and warnings inline)
+# ID: usernamehw.errorlens
+# Install command: code --install-extension usernamehw.errorlens
+
+
+# ------------------------------------------------------------------------------
+# 2. FLUTTER / DART PACKAGES (Automatically resolved via 'flutter pub get')
+# ------------------------------------------------------------------------------
+# These packages are defined in the project's pubspec.yaml file and are downloaded from pub.dev.
+
+flutter (SDK)               # Core Flutter framework SDK
+google_fonts: ^6.2.1        # Typography styling (Inter font)
+media_kit: ^1.2.0           # Video & audio playback controller
+media_kit_video: ^1.3.0     # Video rendering widgets for Flutter UI
+media_kit_libs_video: ^1.0.5# Pre-built native libraries (libmpv) for desktop
+path_provider: ^2.1.0       # Access local system files & cache directories
+crypto: ^3.0.3              # Cryptographic algorithms (SHA hashing for cached thumbnails)
+youtube_explode_dart: ^3.1.0# YouTube video stream URL resolver and extractor
+http: ^1.6.0                 # Local FastAPI backend communication for AI audio generation
+
+# Development Dependencies:
+flutter_test (SDK)          # Testing utility framework
+flutter_lints: ^5.0.0       # Recommended lints for Flutter apps
+
+
+# ------------------------------------------------------------------------------
+# 3. NATIVE DESKTOP BUILD REQUIREMENTS (Visual Studio Build Tools)
+# ------------------------------------------------------------------------------
+# To compile desktop builds for Windows, you MUST install Visual Studio 2022.
+# Download: https://visualstudio.microsoft.com/downloads/
+
+Workload: "Desktop development with C++"
+Required Components (checked in VS Installer):
+  - MSVC v143 - VS 2022 C++ x64/x86 build tools
+  - Windows 10 SDK or Windows 11 SDK (latest)
+  - C++ CMake tools for Windows
+
+
+# ------------------------------------------------------------------------------
+# 4. AI AUDIO BACKEND REQUIREMENTS
+# ------------------------------------------------------------------------------
+# Python dependencies are defined in backend/requirements.txt.
+# Required local tools:
+#   - Python 3.10+
+#   - FFmpeg available on PATH
+#   - Internet access for the first model/voice downloads
+#
+# Backend packages:
+#   - FastAPI + Uvicorn
+#   - faster-whisper using Whisper large-v3
+#   - transformers + facebook/nllb-200-distilled-600M
+#   - edge-tts neural voices

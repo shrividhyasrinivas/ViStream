@@ -1,0 +1,111 @@
+AI Multilingual Audio Track Generator - Requirement Summary
+
+Project:
+ViStream Flutter Desktop Video Player
+
+New Feature:
+AI Multilingual Audio Track Generator
+
+Objective:
+Allow users to generate additional AI audio tracks for any local video loaded in the application and switch between them like VLC audio tracks.
+
+Supported Languages:
+1. Tamil
+2. Hindi
+3. English
+
+User Workflow:
+1. Open a local video.
+2. Click Generate Audio Track.
+3. Choose Tamil, Hindi, or English.
+4. The system processes the video asynchronously.
+5. A new MP3 audio track is generated.
+6. The user can switch between:
+   - Original Audio
+   - Tamil AI Audio
+   - Hindi AI Audio
+   - English AI Audio
+
+Frontend:
+Flutter Desktop
+
+Backend:
+FastAPI
+
+AI Pipeline:
+Video
+-> FFmpeg audio extraction
+-> Whisper large-v3 transcription
+-> facebook/nllb-200-distilled-600M translation
+-> Edge-TTS neural voice generation
+-> Generated MP3
+-> media_kit external audio track switching
+
+Models and Tools:
+1. Whisper large-v3 for transcription.
+2. facebook/nllb-200-distilled-600M for translation.
+3. Edge-TTS for neural voice generation.
+4. FFmpeg for audio extraction and MP3 concatenation.
+
+Voice Mapping:
+Tamil: ta-IN-PallaviNeural
+Hindi: hi-IN-SwaraNeural
+English: en-US-JennyNeural
+
+Backend Folder Structure:
+backend/
+  app.py
+  requirements.txt
+  services/
+    ffmpeg_service.py
+    whisper_service.py
+    translator_service.py
+    tts_service.py
+  uploads/
+  generated/
+
+Flutter Additions:
+1. Generate Audio Track button.
+2. Language selection dialog.
+3. Progress dialog with stages:
+   - Generating Audio
+   - Transcribing
+   - Translating
+   - Generating Voice
+   - Complete
+4. Audio Track Manager.
+5. Audio Track Switcher.
+6. Local FastAPI client service.
+
+File Management:
+Generated audio files are stored in backend/generated/.
+Existing generated tracks are reused to avoid duplicate processing.
+
+Error Handling:
+The implementation handles:
+1. Missing backend.
+2. Missing FFmpeg.
+3. Invalid video files.
+4. Model download failures.
+5. Translation failures.
+6. TTS failures.
+7. Network issues during first-time model or voice downloads.
+
+Important Notes:
+1. No paid APIs are used.
+2. No OpenAI API is used.
+3. No Google Cloud API is used.
+4. The pipeline runs locally.
+5. Existing app features and UI flows are preserved.
+6. The AI audio feature is added as a modular enhancement.
+
+Run Backend:
+cd backend
+python -m venv .venv
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app:app --host 127.0.0.1 --port 8000
+
+Run Flutter App:
+flutter pub get
+flutter run -d windows
