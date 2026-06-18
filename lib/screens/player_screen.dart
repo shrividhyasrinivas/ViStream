@@ -11,6 +11,7 @@ import 'screen_shared.dart';
 import 'screen_widgets.dart';
 import '../services/settings_service.dart';
 import '../services/network_video_resolver.dart';
+import 'package:window_manager/window_manager.dart';
 
 /// Full desktop video player interface with controls and video information.
 class PlayerScreen extends StatefulWidget {
@@ -88,6 +89,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     return currentMedia.uri == _resolvedPath;
+  }
+
+  void _setFullscreen(bool value) {
+    setState(() => _isFullscreen = value);
+    windowManager.setFullScreen(value);
+  }
+
+  void _toggleFullscreen() {
+    _setFullscreen(!_isFullscreen);
   }
 
   @override
@@ -305,40 +315,51 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _resolvedPath = playPath;
           });
         }
-        await widget.player.open(Media(playPath), play: false);
+        // Handle seeking (Start Over vs Resume)
+        final progress = widget.video?.progress ?? 0.0;
+        final shouldResume = progress > 0.0 && (widget.video?.forceResume ?? false);
+
+        await widget.player.open(Media(playPath), play: !shouldResume);
         await widget.player.setVolume(_volume);
         await widget.player.setRate(_playbackSpeed);
 
-        // Handle seeking (Start Over vs Resume)
-        final progress = widget.video?.progress ?? 0.0;
-        final shouldResume = progress > 0.0 && (widget.settings.autoResume || (widget.video?.forceResume ?? false));
-
         if (shouldResume) {
           Duration? seekTo = widget.initialPosition;
-          
-          try {
-            // Wait a brief moment to allow media_kit to clear any previous media state
-            await Future.delayed(const Duration(milliseconds: 200));
-            // Wait for media duration to be loaded (max 10 seconds, especially for network videos)
-            final duration = await widget.player.stream.duration
-                .firstWhere((dur) => dur > Duration.zero)
-                .timeout(const Duration(seconds: 10));
-            
-            if (seekTo == null || seekTo == Duration.zero) {
-              seekTo = Duration(milliseconds: (progress * duration.inMilliseconds).round());
+          final savedDurationSecs = widget.video?.durationSeconds;
+          if (seekTo == null || seekTo == Duration.zero) {
+            if (savedDurationSecs != null && savedDurationSecs > 0) {
+              seekTo = Duration(seconds: (progress * savedDurationSecs).round());
             }
+          }
+
+          // Wait for media_kit player to be ready before seeking (wait for duration stream > 0)
+          try {
+            await widget.player.stream.duration
+                .firstWhere((dur) => dur > Duration.zero)
+                .timeout(const Duration(seconds: 3));
           } catch (e) {
-            debugPrint("Failed to resolve video duration for resume: $e");
+            debugPrint("Timeout waiting for player duration: $e");
           }
 
           if (seekTo != null && seekTo > Duration.zero) {
-            // Seek while paused
             await widget.player.seek(seekTo);
-            // Brief pause to allow the seek target to be registered
-            await Future.delayed(const Duration(milliseconds: 200));
+            // Give the seek event 150ms to be processed before calling play
+            await Future.delayed(const Duration(milliseconds: 150));
+          } else {
+            try {
+              final duration = widget.player.state.duration;
+              if (duration > Duration.zero) {
+                seekTo = Duration(milliseconds: (progress * duration.inMilliseconds).round());
+                await widget.player.seek(seekTo);
+                await Future.delayed(const Duration(milliseconds: 150));
+              }
+            } catch (e) {
+              debugPrint("Failed to resolve video duration for resume fallback: $e");
+            }
           }
+          await widget.player.play();
         } else {
-          await widget.player.seek(Duration.zero);
+          await widget.player.play();
         }
         if (mounted) setState(() => _isLoading = false);
       } else {
@@ -366,6 +387,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _playingSub?.cancel();
     _positionSub?.cancel();
     _durationSub?.cancel();
+    windowManager.setFullScreen(false);
     super.dispose();
   }
 
@@ -406,13 +428,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _setVolume((_volume - 5).clamp(0, 100));
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyF:
-        setState(() => _isFullscreen = !_isFullscreen);
+        _toggleFullscreen();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyM:
         _toggleMute();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape:
-        if (_isFullscreen) setState(() => _isFullscreen = false);
+        if (_isFullscreen) _setFullscreen(false);
         return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
@@ -522,13 +544,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 setState(() => _playbackSpeed = v);
                 await widget.player.setRate(v);
               },
-              onFullscreenToggle: () => setState(() => _isFullscreen = false),
+              onFullscreenToggle: () => _setFullscreen(false),
               onPiPToggle: () {
-                setState(() => _isFullscreen = false);
+                _setFullscreen(false);
                 widget.onPiPToggle?.call();
               },
               onBack: () {
-                setState(() => _isFullscreen = false);
+                _setFullscreen(false);
                 _stop();
                 widget.onNavigate(0);
               },
@@ -619,7 +641,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         setState(() => _playbackSpeed = v);
                         await widget.player.setRate(v);
                       },
-                      onFullscreenToggle: () => setState(() => _isFullscreen = true),
+                      onFullscreenToggle: () => _setFullscreen(true),
                       onPiPToggle: widget.onPiPToggle ?? () {},
                       onBack: () {
                         _stop();
@@ -788,6 +810,7 @@ class _VideoAreaState extends State<_VideoArea> {
       },
       child: GestureDetector(
         onTap: widget.onTogglePlay,
+        onDoubleTap: widget.onFullscreenToggle,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           decoration: BoxDecoration(

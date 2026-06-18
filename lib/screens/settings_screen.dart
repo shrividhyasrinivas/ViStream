@@ -388,12 +388,12 @@ class _PlaybackSection extends StatelessWidget {
             onChanged: onAutoResumeChanged,
           ),
           _SettingsSwitch(
-            title: 'Remember Volume',
+            title: 'Default Volume',
             value: rememberVolume,
             onChanged: onRememberVolumeChanged,
           ),
           _SettingsSwitch(
-            title: 'Remember Brightness',
+            title: 'Default Brightness',
             value: rememberBrightness,
             onChanged: onRememberBrightnessChanged,
           ),

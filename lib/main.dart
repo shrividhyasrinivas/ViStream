@@ -15,9 +15,11 @@ import 'services/real_scan_service.dart';
 import 'services/settings_service.dart';
 import 'services/playback_service.dart';
 import 'services/thumbnail_service.dart';
+import 'package:window_manager/window_manager.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await windowManager.ensureInitialized();
   MediaKit.ensureInitialized();
   runApp(const VideoPlayerApp());
 }
@@ -443,7 +445,7 @@ class _VideoPlayerAppState extends State<VideoPlayerApp> {
         }
         Duration? initialPosition;
         if (_selectedVideo != null &&
-            (_settings.autoResume || _forceResume) &&
+            _forceResume &&
             _selectedVideo!.progress > 0) {
           if (_selectedVideo!.durationSeconds != null) {
             initialPosition = Duration(seconds: (_selectedVideo!.progress * _selectedVideo!.durationSeconds!).round());

@@ -247,7 +247,6 @@ class _HistoryTable extends StatelessWidget {
               children: [
                 _TableHeaderCell('Thumbnail', flex: 2),
                 _TableHeaderCell('Title', flex: 4),
-                _TableHeaderCell('Last Played', flex: 2),
                 _TableHeaderCell('Progress', flex: 3),
                 _TableHeaderCell('Duration', flex: 1),
               ],
@@ -368,17 +367,7 @@ class _HistoryTableRowState extends State<_HistoryTableRow> {
                     ),
                   ),
                 ),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    video.lastPlayed != null
-                        ? formatRelativeDate(video.lastPlayed!)
-                        : '-',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
+
                 Expanded(
                   flex: 3,
                   child: Column(
@@ -542,15 +531,7 @@ class _HistoryCompactCardState extends State<_HistoryCompactCard> {
                       ),
                       const SizedBox(height: 4),
                     ],
-                    Text(
-                      video.lastPlayed != null
-                          ? 'Played ${formatRelativeDate(video.lastPlayed!)}'
-                          : '-',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+
                     LinearProgressIndicator(
                       value: video.progress,
                       backgroundColor:
