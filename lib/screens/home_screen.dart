@@ -14,7 +14,6 @@ class HomeScreen extends StatefulWidget {
     required this.onNavigate,
     required this.scanService,
     this.thumbnailService,
-    this.recentVideos = const [],
     this.continueWatching = const [],
     this.onVideoSelected,
     this.onAddToFavorites,
@@ -24,7 +23,6 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<int> onNavigate;
   final LocalVideoScanService scanService;
   final ThumbnailService? thumbnailService;
-  final List<VideoItem> recentVideos;
   final List<VideoItem> continueWatching;
   final ValueChanged<VideoItem>? onVideoSelected;
   final ValueChanged<VideoItem>? onAddToFavorites;
@@ -82,18 +80,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return patterns.any((p) => p.hasMatch(normalized));
   }
 
-  List<VideoItem> get _filteredVideos {
-    var videos = widget.recentVideos;
-    if (_currentSection == HomeSection.localStorage) {
-      return videos
-          .where((v) => v.sourceType == VideoSourceType.local)
-          .toList();
-    } else {
-      return videos
-          .where((v) => v.sourceType != VideoSourceType.local)
-          .toList();
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -302,30 +288,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionHeader(
-                    title: 'Recent Videos',
-                    subtitle: _filteredVideos.isEmpty
-                        ? 'Recent videos appear after library scanning'
-                        : '${_filteredVideos.length} videos in library',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(32, 0, 32, 48),
-            sliver: _RecentVideosGrid(
-              videos: _filteredVideos,
-              thumbnailService: widget.thumbnailService,
-              onVideoSelected: widget.onVideoSelected,
-            ),
-          ),
+
         ],
       ),
     );
@@ -643,219 +606,7 @@ class _SelectorButtonState extends State<_SelectorButton> {
   }
 }
 
-class _RecentVideosGrid extends StatelessWidget {
-  const _RecentVideosGrid({
-    required this.videos,
-    this.thumbnailService,
-    this.onVideoSelected,
-  });
 
-  final List<VideoItem> videos;
-  final ThumbnailService? thumbnailService;
-  final ValueChanged<VideoItem>? onVideoSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        if (videos.isEmpty) {
-          return SliverToBoxAdapter(
-            child: EmptyStateView(
-              title: 'No Recent Videos',
-              subtitle:
-                  'Scan your drives or import files to populate this section.',
-              icon: Icons.video_library_outlined,
-            ),
-          );
-        }
-
-        final width = constraints.crossAxisExtent;
-        final crossAxisCount = width > 1400
-            ? 4
-            : width > 1000
-                ? 3
-                : width > 600
-                    ? 2
-                    : 1;
-
-        return SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 20,
-            crossAxisSpacing: 20,
-            childAspectRatio: 0.62,
-          ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) => _RecentVideoCard(
-              video: videos[index],
-              thumbnailService: thumbnailService,
-              onPlay: () => onVideoSelected?.call(videos[index]),
-            ),
-            childCount: videos.length,
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _RecentVideoCard extends StatefulWidget {
-  const _RecentVideoCard({
-    required this.video,
-    this.thumbnailService,
-    this.onPlay,
-  });
-
-  final VideoItem video;
-  final ThumbnailService? thumbnailService;
-  final VoidCallback? onPlay;
-
-  @override
-  State<_RecentVideoCard> createState() => _RecentVideoCardState();
-}
-
-class _RecentVideoCardState extends State<_RecentVideoCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final video = widget.video;
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        transform: Matrix4.identity()..scale(_hovered ? 1.02 : 1.0),
-        transformAlignment: Alignment.center,
-        child: Material(
-          color:
-              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  VideoFilePreview(
-                    fileName: video.fileName,
-                    thumbnailPath: video.thumbnailPath,
-                    videoPath: video.filePath,
-                    thumbnailService: widget.thumbnailService,
-                    duration: video.duration,
-                    showPlayOverlay: _hovered,
-                  ),
-                  if (_hovered)
-                    Positioned.fill(
-                      child: Container(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        child: Center(
-                          child: VideoCardActions(
-                            actions: [
-                              VideoAction(
-                                icon: Icons.play_arrow,
-                                label: 'Play',
-                                isPrimary: true,
-                                onPressed: widget.onPlay ?? () {},
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        video.displayName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (video.sourceType == VideoSourceType.local) ...[
-                        if (video.duration != null)
-                          _MetadataRow(
-                            icon: Icons.schedule_outlined,
-                            text: video.duration!,
-                            theme: theme,
-                          ),
-                        if (video.resolution != null)
-                          _MetadataRow(
-                            icon: Icons.aspect_ratio_outlined,
-                            text: video.resolution!,
-                            theme: theme,
-                          ),
-                        if (video.fileSizeBytes != null)
-                          _MetadataRow(
-                            icon: Icons.sd_storage_outlined,
-                            text: formatBytes(video.fileSizeBytes!),
-                            theme: theme,
-                          ),
-                        if (video.lastModified != null)
-                          _MetadataRow(
-                            icon: Icons.calendar_today_outlined,
-                            text: formatLastModified(video.lastModified!),
-                            theme: theme,
-                          ),
-                        const Spacer(),
-                        if (video.sourceDrive != null)
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.storage_outlined,
-                                size: 12,
-                                color: kPrimaryColor.withValues(alpha: 0.7),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Drive ${video.sourceDrive}',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: kPrimaryColor.withValues(alpha: 0.8),
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          )
-                        else
-                          SourceBadge(sourceType: video.sourceType),
-                      ] else ...[
-                        const Spacer(),
-                        Row(
-                          children: [
-                            SourceBadge(sourceType: video.sourceType),
-                            const Spacer(),
-                            if (video.resolution != null)
-                              Text(
-                                video.resolution!,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _ContinueWatchingCard extends StatefulWidget {
   const _ContinueWatchingCard({
@@ -994,42 +745,4 @@ class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
   }
 }
 
-class _MetadataRow extends StatelessWidget {
-  const _MetadataRow({
-    required this.icon,
-    required this.text,
-    required this.theme,
-  });
 
-  final IconData icon;
-  final String text;
-  final ThemeData theme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            size: 12,
-            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontSize: 11,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
